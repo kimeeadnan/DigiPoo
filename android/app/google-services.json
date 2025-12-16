@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "23953676424",
+    "project_id": "digipoo-c199e",
+    "storage_bucket": "digipoo-c199e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:23953676424:android:2f1ce058162bd4da46a73d",
+        "android_client_info": {
+          "package_name": "com.example.digipoo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB080peV3_XbWGKEnmiwK_Z-Uy8K17X2uo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
