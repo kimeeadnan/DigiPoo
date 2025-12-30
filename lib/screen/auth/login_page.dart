@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart'; // 💡 Import Firestore
 import 'package:digipoo/screen/main/main_navigator.dart';
 import 'package:digipoo/screen/auth/register_page.dart';
-import 'dart:ui'; // Needed for ImageFilter
+import 'package:digipoo/screen/auth/username_setup_page.dart';
+import 'dart:ui' as ui; // Needed for ImageFilter
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:digipoo/utils/ui_utils.dart'; // 💡 ADDED IMPORT
 
 // 💡 IMPORTANT: Replace this placeholder with your actual cat image URL
-const String catImageUrl =
-    'https://vetmed.tamu.edu/news/wp-content/uploads/sites/9/2023/10/AdobeStock_542062433.jpeg';
+// const String catImageUrl =
+//    'https://vetmed.tamu.edu/news/wp-content/uploads/sites/9/2023/10/AdobeStock_542062433.jpeg';
+
+// 💡 REMOVED DUPLICATE UiUtils CLASS
 
 // ==================== LOGIN PAGE ====================
 class LoginPage extends StatefulWidget {
@@ -20,6 +28,7 @@ class _LoginPageState extends State<LoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isLoading = false; // Added _isLoading state
 
   @override
   void dispose() {
@@ -28,14 +37,87 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  // 💡 Google Sign-In Method
+  Future<void> _signInWithGoogle() async {
+    setState(() => _isLoading = true);
+    try {
+      // 💡 Force Account Selection by signing out locally first
+      final GoogleSignIn googleSignIn = GoogleSignIn();
+      await googleSignIn.signOut(); 
+
+      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
+      if (googleUser == null) {
+        setState(() => _isLoading = false);
+        return; // User canceled
+      }
+
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
+      final AuthCredential credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+
+      final UserCredential userCredential = await FirebaseAuth.instance
+          .signInWithCredential(credential);
+
+      if (mounted) {
+        if (userCredential.additionalUserInfo?.isNewUser ?? false) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (context) => const UsernameSetupPage(),
+            ),
+          );
+        } else {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (context) => const MainNavigator(),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        UiUtils.showPopup(context, "Google Sign-In failed: $e", isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   // 💡 NEW: Function to handle Firebase Sign-In
   Future<void> _signIn() async {
     // You can optionally show a loading indicator here (e.g., setState to show a spinner)
 
     try {
+      String input = _emailController.text.trim();
+      String email = input;
+
+      // 💡 Check if input is username (doesn't contain @)
+      if (!input.contains('@')) {
+        setState(() => _isLoading = true); // Show loading while searching
+        final querySnapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .where('username', isEqualTo: input)
+            .limit(1)
+            .get();
+
+        if (querySnapshot.docs.isEmpty) {
+          if (mounted) {
+             ScaffoldMessenger.of(context).showSnackBar(
+               const SnackBar(content: Text('Username not found.')),
+             );
+             setState(() => _isLoading = false);
+          }
+          return;
+        }
+
+        email = querySnapshot.docs.first.data()['email'];
+      }
+
       // 1. Call the Firebase sign-in method
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
+        email: email,
         password: _passwordController.text.trim(),
       );
 
@@ -77,14 +159,14 @@ class _LoginPageState extends State<LoginPage> {
       body: Stack(
         children: [
           // 1. Background Image Layer
-          Positioned.fill(child: Image.network(catImageUrl, fit: BoxFit.cover)),
+          Positioned.fill(child: Image.asset('assets/images/auth_bg.jpg', fit: BoxFit.cover)),
 
           // 2. BLUR AND SEMI-TRANSPARENT OVERLAY (REPLACED CODE)
           ClipRRect(
             // ClipRRect prevents the blur from bleeding outside the screen bounds
             child: BackdropFilter(
               // Applying the blur filter
-              filter: ImageFilter.blur(
+              filter: ui.ImageFilter.blur(
                 sigmaX: 7.0,
                 sigmaY: 7.0,
               ), // Adjust sigmaX/sigmaY for intensity
@@ -109,17 +191,17 @@ class _LoginPageState extends State<LoginPage> {
                 children: [
                   const SizedBox(height: 10),
 
-                  // DigipPoo Logo/Icon (Will be your new light purple color)
-                  Icon(
-                    Icons.pets,
-                    size: 150,
-                    color: Theme.of(context).colorScheme.primary,
+                  // DigipPoo Logo/Icon (SVG)
+                  SvgPicture.asset(
+                    'assets/icon/app_icon.svg',
+                    width: 150,
+                    height: 150,
                   ),
                   const SizedBox(height: 30),
 
                   // DigipPoo Text (Bold and black)
                   Text(
-                    'DigipPoo',
+                    'DigiPoo',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 36,
@@ -146,7 +228,7 @@ class _LoginPageState extends State<LoginPage> {
                     child: TextField(
                       controller: _emailController,
                       decoration: InputDecoration(
-                        labelText: 'Email',
+                        labelText: 'Email or Username',
                         prefixIcon: const Icon(Icons.email_outlined),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -228,6 +310,28 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
                   const SizedBox(height: 16),
+
+                  // 💡 GOOGLE SIGN-IN BUTTON
+                  ElevatedButton.icon(
+                    onPressed: _signInWithGoogle,
+                    icon: const Icon(Icons.login, color: Colors.black87), // Generic icon for now
+                    label: const Text(
+                      'Log in with Google',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black87,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
 
                   // Register Link
                   Row(

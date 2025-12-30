@@ -1,63 +1,112 @@
 import 'package:flutter/material.dart';
-
-// The import path to your first screen
-import 'screen/auth/login_page.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'firebase_options.dart'; // This file was created by flutterfire configure
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:digipoo/screen/auth/login_page.dart';
+import 'package:digipoo/screen/main/main_navigator.dart';
+import 'package:google_fonts/google_fonts.dart'; // 💡 Import Fonts
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:digipoo/screen/intro/onboarding_page.dart'; // 💡 Import Onboarding
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  //initialise firebase app
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  runApp(const DigipPooApp());
+  await Firebase.initializeApp();
+  runApp(const MyApp());
 }
 
-class DigipPooApp extends StatelessWidget {
-  const DigipPooApp({super.key});
+class MyApp extends StatefulWidget {
+  const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  bool? _seenOnboarding;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkOnboarding();
+  }
+
+  Future<void> _checkOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    bool seen = prefs.getBool('seenOnboarding') ?? false;
+    final user = FirebaseAuth.instance.currentUser;
+
+    // 💡 If user is already logged in, they are "existing". Skip onboarding.
+    if (user != null) {
+      seen = true;
+      await prefs.setBool('seenOnboarding', true);
+    }
+
+    if (mounted) {
+      setState(() {
+        _seenOnboarding = seen;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    // Show empty/loader while checking prefs
+    if (_seenOnboarding == null) {
+      return const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: Color(0xFFF4F3EA)),
+      );
+    }
+
     return MaterialApp(
-      title: 'DigipPoo',
-
-      // --- Global Theme Definition ---
+      debugShowCheckedModeBanner: false,
+      title: 'DigiPoo',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          // 💡 NEW LIGHT PURPLE COLOR (Used for buttons, app icon, etc.)
-          seedColor: Colors.white,
-          brightness: Brightness.light,
-          primary: const Color(0xFF000000),
-        ),
         useMaterial3: true,
-
-        // Customizing the AppBar globally
-        appBarTheme: const AppBarTheme(
-          centerTitle: true,
-          elevation: 0,
-          // Ensure app bar text is black for light backgrounds
-          titleTextStyle: TextStyle(
-            color: Colors.black,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
+        scaffoldBackgroundColor: const Color(0xFFF4F3EA), // 60% Background
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFB7D532), // 10% Primary
+          primary: const Color(0xFFB7D532),
+          secondary: const Color(0xFF9A8C98), // 30% Secondary
+          surface: const Color(0xFFF4F3EA),
+          onSurface: const Color(0xFF333D51), // Text Color
         ),
-
-        // Customizing the Login/Register buttons globally
-        elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            // Uses the new light purple color
-            backgroundColor: const Color.fromARGB(255, 8, 8, 8),
-            // Ensures button text is white for contrast
-            foregroundColor: Colors.white,
-          ),
+        // 💡 Apply Inter Font with Custom Text Color
+        textTheme: GoogleFonts.interTextTheme().apply(
+          bodyColor: const Color(0xFF333D51),
+          displayColor: const Color(0xFF333D51),
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFFF4F3EA),
+          foregroundColor: Color(0xFF333D51),
+          elevation: 0,
         ),
       ),
+      // 💡 ROUTING LOGIC
+      home: _seenOnboarding! ? const AuthWrapper() : const OnboardingPage(),
+    );
+  }
+}
 
-      // --- App Entry Point ---
-      home: const LoginPage(),
+class AuthWrapper extends StatelessWidget {
+  const AuthWrapper({super.key});
 
-      // Hides the debug banner
-      debugShowCheckedModeBanner: false,
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasData && snapshot.data != null) {
+          // 💡 FIXED: Return MainNavigator to keep the navbar visible
+          return const MainNavigator();
+        }
+        return const LoginPage();
+      },
     );
   }
 }
